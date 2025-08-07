@@ -3,254 +3,447 @@
 #include <vector>
 #include <string>
 #include <iostream>
+#include <Windows.h>
+#include <iomanip>
+#include <array>
+#include <thread>
+#include <chrono>
+#include <ctime>
 
 
-// 1920x1080
-POINT BattleBlackPixel1920{ 29, 122 };
-POINT CloseLootBox1920{ 1904, 370 };
-POINT PrimeiroSlotDLoot1920{ 1743, 404 };
-POINT PesDoBoneco1920{ 950, 500 };
-POINT BotaoDeChatAberto1920{ 1679 ,1026 };
-POINT InicioListaDeAtk1920{ 8, 99 };
-POINT FimListaDeAtk1920{ 178, 330 };
+POINT BattleBlackPixel{ 36, 149 };
+POINT BattleBlackPixelMouse{ 29, 122 };
+POINT PrimeiroSlotDLoot{ 1743, 404 };
+POINT PesDoBoneco{ 950, 500 };
+POINT InicioListaDeAtk{ 8, 99 };
+POINT FimListaDeAtk{ 178, 330 };
+POINT BotaoChatAberto{ 1687,1038 };
+POINT BotaoChatAbertoMouse{ 1680,1031 };
+POINT CloseLootBox = { 1912,281 };
 
 
-// 1366x768
-POINT BattleBlackPixel1366{ 28, 121 };
-POINT CloseLootBox1366{ 1378, 394 };
-POINT PrimeiroSlotDLoot1366{ 1220, 422 };
-POINT PesDoBoneco1366{ 684, 379 };
-POINT BotaoDeChatAberto1366{ 1149, 723 };
-POINT InicioListaDeAtk1366{ 8, 99 };  
-POINT FimListaDeAtk1366{ 150, 250 };  
+DWORD CorVermelhoPikamon = 0xFFFF0000;
+DWORD CorPretoPikamon = 0xFF000000;
+DWORD CorChatAberto = 0xFFCBB14F;
+DWORD CorBotaoLoot = 0x004EBFEA;
+
+std::thread threadAutoKS, threadAutoPesca, threadAutoAtaque, threadAutoStack, threadAutoMansion, threadAutoKSEmArea, threadAutoTarget, threadLeavanny;
+
+bool runningAutoKS = false;
+bool runningAutoPesca = false;
+bool runningAutoAtaque = false;
+bool runningAutoKSEmArea = false;
+bool runningAutoStack = false;
+bool runningAutoMansion = false;
+bool runningAutoTarget = false;
+bool runningLeavanny = false;
 
 
-POINT BattleBlackPixel;
-POINT CloseLootBox;
-POINT PrimeiroSlotDLoot;
-POINT PesDoBoneco;
-POINT BotaoDeChatAberto;
-POINT InicioListaDeAtk;
-POINT FimListaDeAtk;
+int MinKSArea = -1;
+int SegKSArea = -1;
+int MiliKSArea = -1;
+int proximoMinuto = -1;
 
+std::wstring gCmdOutput;
 
-
-void DetectarResolucao()
-{
-    int largura = GetSystemMetrics(SM_CXSCREEN);
-    int altura = GetSystemMetrics(SM_CYSCREEN);
-
-
-    if (largura < 1520 || altura < 880)
-    {
-        BattleBlackPixel = BattleBlackPixel1366;
-        CloseLootBox = CloseLootBox1366;
-        PrimeiroSlotDLoot = PrimeiroSlotDLoot1366;
-        PesDoBoneco = PesDoBoneco1366;
-        BotaoDeChatAberto = BotaoDeChatAberto1366;
-        InicioListaDeAtk = InicioListaDeAtk1366;
-        FimListaDeAtk = FimListaDeAtk1366;
-    }
-    else
-    {
-        BattleBlackPixel = BattleBlackPixel1920;
-        CloseLootBox = CloseLootBox1920;
-        PrimeiroSlotDLoot = PrimeiroSlotDLoot1920;
-        PesDoBoneco = PesDoBoneco1920;
-        BotaoDeChatAberto = BotaoDeChatAberto1920;
-        InicioListaDeAtk = InicioListaDeAtk1920;
-        FimListaDeAtk = FimListaDeAtk1920;
-    }
-}
 
 
 
 void pressKey(HWND hwnd, int key)
 {
-    PostMessageA(hwnd, WM_KEYDOWN, key, 0);
-    PostMessageA(hwnd, WM_KEYUP, key, 0);
+    PostMessage(hwnd, WM_KEYDOWN, key, 0);
+    PostMessage(hwnd, WM_KEYUP, key, 0);
+    Sleep(1);
 }
 
-bool CheckColorInArea(HWND hwnd, int startX, int startY, int width, int height, COLORREF targetColor)
+void PrintScreen(HWND hwnd)
+{
+    int ScreenX = 1920;
+    int ScreenY = 1080;
+
+    HDC hdcSource = GetWindowDC(hwnd);
+    HDC hdcMemory = CreateCompatibleDC(hdcSource);
+    HBITMAP hBitmap = CreateCompatibleBitmap(hdcSource, ScreenX, ScreenY);
+    BYTE* ScreenData = (BYTE*)HeapAlloc(GetProcessHeap(), 0, static_cast<size_t>(4 * ScreenX * ScreenY));
+
+    if (!ScreenData || !hdcMemory || !hBitmap || !hdcSource) return;
+
+    SelectObject(hdcMemory, hBitmap);
+
+    BITMAPINFOHEADER bmi = { sizeof(BITMAPINFOHEADER), ScreenX, -ScreenY, 1, 32, BI_RGB, 0, 0, 0, 0, 0 };
+
+    BitBlt(hdcMemory, 0, 0, ScreenX, ScreenY, hdcSource, 0, 0, SRCCOPY);
+    GetDIBits(hdcMemory, hBitmap, 0, ScreenY, ScreenData, (BITMAPINFO*)&bmi, DIB_RGB_COLORS);
+
+    OpenClipboard(hwnd);
+    EmptyClipboard();
+    SetClipboardData(CF_BITMAP, hBitmap);
+    CloseClipboard();
+
+    DeleteObject(hBitmap);
+    DeleteDC(hdcMemory);
+    ReleaseDC(hwnd, hdcSource);
+    HeapFree(GetProcessHeap(), 0, ScreenData);
+}
+
+DWORD GetPixelColor(HWND hwnd, int x, int y)
+{
+    HDC hdcSource = GetWindowDC(hwnd);
+    HDC hdcMemory = CreateCompatibleDC(hdcSource);
+    HBITMAP hBitmap = CreateCompatibleBitmap(hdcSource, 1, 1);
+    BYTE* ScreenData = (BYTE*)HeapAlloc(GetProcessHeap(), 0, static_cast<size_t>(4));
+
+    if (!ScreenData || !hdcMemory || !hBitmap || !hdcSource) return -1;
+
+    SelectObject(hdcMemory, hBitmap);
+
+    BITMAPINFOHEADER bmi = { sizeof(BITMAPINFOHEADER), 1, -1, 1, 32, BI_RGB, 0, 0, 0, 0, 0 };
+
+    BitBlt(hdcMemory, 0, 0, 1, 1, hdcSource, x, y, SRCCOPY);
+
+    GetDIBits(hdcMemory, hBitmap, 0, 1, ScreenData, (BITMAPINFO*)&bmi, DIB_RGB_COLORS);
+
+    DWORD result = *(DWORD*)&ScreenData[0];
+
+    DeleteObject(hBitmap);
+    DeleteDC(hdcMemory);
+    ReleaseDC(hwnd, hdcSource);
+    HeapFree(GetProcessHeap(), 0, ScreenData);
+
+    return result;
+}
+
+bool CheckColorInArea(HWND hwnd, int startX, int startY, int width, int height, DWORD targetColor)
 {
     HDC hdcWindow = GetDC(hwnd);
-    if (!hdcWindow) return false;
-
     HDC hdcMem = CreateCompatibleDC(hdcWindow);
     HBITMAP hBitmap = CreateCompatibleBitmap(hdcWindow, width, height);
     HBITMAP hOldBitmap = (HBITMAP)SelectObject(hdcMem, hBitmap);
+    BYTE* ScreenData = (BYTE*)HeapAlloc(GetProcessHeap(), 0, static_cast<size_t>(4 * width * height));
+
+    if (!hdcWindow || !hdcMem || !hBitmap || !hOldBitmap || !ScreenData) return false;
+
+    BITMAPINFOHEADER bmi = { sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0 };
 
     BitBlt(hdcMem, 0, 0, width, height, hdcWindow, startX, startY, SRCCOPY);
+    GetDIBits(hdcMem, hBitmap, 0, height, ScreenData, (BITMAPINFO*)&bmi, DIB_RGB_COLORS);
 
-    BITMAPINFO bmi = { 0 };
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = width;
-    bmi.bmiHeader.biHeight = -height;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-
-    std::vector<BYTE> pixels(width * height * 4);
-
-    if (GetDIBits(hdcMem, hBitmap, 0, height, pixels.data(), &bmi, DIB_RGB_COLORS))
+    for (int y = 0; y < height; y++)
     {
-        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
         {
-            for (int x = 0; x < width; x++)
-            {
-                int index = (y * width + x) * 4;
-                BYTE b = pixels[index];
-                BYTE g = pixels[index + 1];
-                BYTE r = pixels[index + 2];
+            int index = 4 * (y * width + x);
+            DWORD pixel = *(DWORD*)&ScreenData[index];
 
-                if (targetColor == RGB(r, g, b))
-                {
-                    SelectObject(hdcMem, hOldBitmap);
-                    DeleteObject(hBitmap);
-                    DeleteDC(hdcMem);
-                    ReleaseDC(hwnd, hdcWindow);
-                    return true;
-                }
+            if (targetColor == pixel)
+            {
+                SelectObject(hdcMem, hOldBitmap);
+                DeleteObject(hBitmap);
+                DeleteDC(hdcMem);
+                ReleaseDC(hwnd, hdcWindow);
+                HeapFree(GetProcessHeap(), 0, ScreenData);
+                return true;
             }
         }
     }
+
     SelectObject(hdcMem, hOldBitmap);
     DeleteObject(hBitmap);
     DeleteDC(hdcMem);
     ReleaseDC(hwnd, hdcWindow);
+    HeapFree(GetProcessHeap(), 0, ScreenData);
 
     return false;
 }
 
-COLORREF GetColorAtMouse(HWND hwnd)
+bool CheckBattle(HWND hwnd) 
 {
-    POINT pt;
-    GetCursorPos(&pt);
-
-    HDC hdcWindow = GetDC(hwnd);
-
-    if (!hdcWindow) return RGB(0, 0, 0);
-
-    COLORREF color = GetPixel(hdcWindow, pt.x, pt.y);
-
-    ReleaseDC(NULL, hdcWindow);
-    return color;
+    return GetPixelColor(hwnd, BattleBlackPixel.x, BattleBlackPixel.y) == CorPretoPikamon;
 }
 
-COLORREF GetColorAt(HWND hwnd, int x, int y)
+bool CheckIfTarget(HWND hwnd) 
 {
-    HDC hdcWindow = GetDC(hwnd);
-    if (!hdcWindow) return RGB(0, 0, 0);
-
-    COLORREF color = GetPixel(hdcWindow, x, y);
-    ReleaseDC(hwnd, hdcWindow);
-    return color;
+    return CheckColorInArea(hwnd, InicioListaDeAtk.x, InicioListaDeAtk.y, FimListaDeAtk.x, FimListaDeAtk.y, CorVermelhoPikamon);
 }
 
-bool IsColorSimilar(COLORREF a, COLORREF b, int tolerance)
+void TargetFirst(HWND hwnd)
 {
-    int r1 = GetRValue(a), g1 = GetGValue(a), b1 = GetBValue(a);
-    int r2 = GetRValue(b), g2 = GetGValue(b), b2 = GetBValue(b);
-
-    return abs(r1 - r2) <= tolerance &&
-        abs(g1 - g2) <= tolerance &&
-        abs(b1 - b2) <= tolerance;
-}
-
-
-bool CheckBattle(HWND hwnd)
-{
-    HDC hdc = GetDC(hwnd);
-    if (!hdc) return false;
-
-    bool inBattle = (GetPixel(hdc, BattleBlackPixel.x, BattleBlackPixel.y) == RGB(0, 0, 0));
-
-    ReleaseDC(hwnd, hdc);
-    return inBattle;
-}
-
-bool CheckTarget(HWND hwnd)
-{
-    int InitTargetx = 7, InitTargety = 98;
-    int EndTargetx = 172, EndTargety = 323;
-
-    return CheckColorInArea(hwnd, InitTargetx, InitTargety, EndTargetx - InitTargetx, EndTargety - InitTargety, RGB(255, 0, 0));
-}
-
-bool CheckBattleAndTarget(HWND hwnd)
-{
-    bool retn;
-    if (retn = (CheckBattle(hwnd) && !CheckTarget(hwnd)))
+    if (!CheckIfTarget(hwnd))
     {
-        pressKey(hwnd, VK_OEM_6);
+        WInput::SendClick(BattleBlackPixelMouse);
     }
-    return retn;
+}
+
+void CheckBattleAndTarget(HWND hwnd)
+{
+    if (!CheckIfTarget(hwnd)) //andre pezinho type of code...
+    {
+        pressKey(hwnd, 0xDD);
+    }
 }
 
 bool CheckBattleAndTarget2(HWND hwnd)
 {
     bool retn;
-    if (retn = (CheckBattle(hwnd) && !CheckTarget(hwnd)))
+    if (retn = (CheckBattle(hwnd)))
     {
-        WInput::SimulateMouseClickAt(hwnd, BattleBlackPixel.x, BattleBlackPixel.y);
+        WInput::SimulateMouseClickAt(hwnd, BattleBlackPixelMouse);
     }
     return retn;
 }
 
-inline void ForceTarget(HWND hwnd)
-{
-    pressKey(hwnd, VK_OEM_6);
-}
-
 void FullHit(HWND hwnd)
 {
-    for (int i = VK_F1; i <= VK_F2; ++i)
-    {
-        pressKey(hwnd, i);
-    }
+    pressKey(hwnd, VK_F1);
+    pressKey(hwnd, VK_F2);
 }
 
 bool CheckChatOpen(HWND hwnd)
 {
-    
-    int minR = 140, maxR = 149;
-    int minG = 110, maxG = 120;
-    int minB = 30, maxB = 33;
-    
-    HDC hdc = GetDC(NULL); 
-    if (hdc)
-    {
-        COLORREF color = GetPixel(hdc, BotaoDeChatAberto.x, BotaoDeChatAberto.y);
-        ReleaseDC(NULL, hdc); 
-
-        int r = GetRValue(color);
-        int g = GetGValue(color);
-        int b = GetBValue(color);
-       
-        //std::cout << "Chat pixel RGB: " << r << ", " << g << ", " << b << std::endl;
-
-        return (r >= minR && r <= maxR) &&
-            (g >= minG && g <= maxG) &&
-            (b >= minB && b <= maxB);
-    }
-    return false;
+    return GetPixelColor(hwnd, BotaoChatAberto.x, BotaoChatAberto.y) == CorChatAberto;
 }
 
-void AutoDex(HWND hwnd)
-{       
-    if (!CheckBattle(hwnd))
+void AutoKSAway(HWND hwnd)
+{
+    SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+    while (runningAutoKS)
     {
-        return;
+        if (!CheckBattle(hwnd))
+        {
+            pressKey(hwnd, VK_F1);
+            continue;
+        }
+        pressKey(hwnd, 0xDD);
+        pressKey(hwnd, VK_F3);
     }
+}
 
-    pressKey(hwnd, 0x30);
-    Sleep(200);
-    WInput::SimulateMouseClickAt(hwnd, BattleBlackPixel.x, BattleBlackPixel.y);
-    Sleep(400);
-    while (CheckBattle(hwnd) && !(GetAsyncKeyState(VK_ESCAPE)))
+void AutoTarget(HWND hwnd)
+{
+    while (runningAutoTarget)
     {
-        CheckBattleAndTarget2(hwnd);
-        Sleep(1000);
+        if (CheckBattle(hwnd))
+        {
+            CheckBattleAndTarget(hwnd);
+        }
+    }
+}
+
+void AutoAtaque(HWND hwnd)
+{
+    if (CheckBattle(hwnd))
+    {
+        CheckBattleAndTarget(hwnd);
+    }
+    FullHit(hwnd);
+}
+
+void AtaqueSempre(HWND hwnd)
+{
+    while (runningAutoAtaque)
+    {
+        pressKey(hwnd, VK_F2);
+    }
+}
+
+void Stack(HWND hwnd)
+{
+    while (runningAutoStack)
+    {
+        pressKey(hwnd, VK_F1);
+    }
+}
+void AutoPesca(HWND hwnd)
+{
+    while (runningAutoPesca)
+    {
+        if (!CheckBattle(hwnd))
+        {
+            pressKey(hwnd, VK_F1);
+            continue;
+        }
+        FullHit(hwnd);
+        Sleep(520);
+    }
+}
+
+void MansionAway(HWND hwnd)
+{
+    while (runningAutoMansion)
+    {
+        if (!CheckBattle(hwnd))
+        {
+            pressKey(hwnd, VK_F1);
+            continue;
+        }
+        CheckBattleAndTarget(hwnd);
         FullHit(hwnd);
     }
+}
+
+void KsEmArea(HWND hwnd)
+{
+    using namespace std::chrono;
+
+    SYSTEMTIME st;
+    bool iniciouTimer = false;
+    bool f8Pressionado = false;
+    bool f9Pressionado = false;
+
+    system_clock::time_point horarioInicial;
+
+    while (runningAutoKSEmArea)
+    {
+        GetLocalTime(&st);
+
+        auto agora = system_clock::now();
+        auto msPart = duration_cast<milliseconds>(agora.time_since_epoch()) % 1000;
+        std::time_t tt = system_clock::to_time_t(agora);
+        std::tm tmNow;
+        localtime_s(&tmNow, &tt);
+
+        if (!iniciouTimer && CheckBattle(hwnd))
+        {
+            iniciouTimer = true;
+            horarioInicial = agora;
+
+            std::wstringstream ss;
+            ss << std::put_time(&tmNow, L"%H:%M:%S") << L"."
+                << std::setw(3) << std::setfill(L'0') << msPart.count();
+
+            gCmdOutput = ss.str();
+            std::wcout << ss.str();
+        }
+
+        int alvoMs = MiliKSArea - 33; 
+        int alvoSeg = SegKSArea;
+        if (alvoMs < 0) {
+            alvoMs += 1000;
+            alvoSeg = (SegKSArea == 0) ? 59 : SegKSArea - 1;
+        }
+
+
+        bool minutoOK = (st.wMinute == MinKSArea);
+        bool segundoOK = (st.wSecond == SegKSArea);
+        bool miliOK = (st.wMilliseconds >= alvoMs && st.wMilliseconds < alvoMs + 25);
+
+        bool miliF8OK = (st.wMilliseconds >= alvoMs - 3 && st.wMilliseconds <= alvoMs + 3);
+        
+        int  valorAlvo = alvoSeg;
+        int segundosRestantes = ((valorAlvo)-st.wSecond + 60) % 60;
+
+        if (segundosRestantes > 10)
+        {
+            PostMessage(hwnd, WM_KEYDOWN, VK_F2, 0);
+            PostMessage(hwnd, WM_KEYUP, VK_F2, 0);
+        }
+
+        PostMessage(hwnd, WM_KEYDOWN, VK_F1, 0);
+        PostMessage(hwnd, WM_KEYDOWN, VK_F4, 0);
+        PostMessage(hwnd, WM_KEYDOWN, VK_F5, 0);
+        PostMessage(hwnd, WM_KEYDOWN, VK_F6, 0);
+        PostMessage(hwnd, WM_KEYDOWN, VK_F7, 0);
+
+        if (minutoOK && segundoOK)
+        {
+            if (miliF8OK && !f8Pressionado)
+            {
+                pressKey(hwnd, VK_F8);
+                f8Pressionado = true;
+            }
+
+            if (miliOK && !f9Pressionado)
+            {
+                pressKey(hwnd, VK_F9);
+                f9Pressionado = true;
+            }
+
+            if (!miliF8OK && !miliOK)
+            {
+                f8Pressionado = false;
+                f9Pressionado = false;
+            }
+        }
+        else
+        {
+            f8Pressionado = false;
+            f9Pressionado = false;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    PostMessage(hwnd, WM_KEYUP, VK_F1, 0);
+    PostMessage(hwnd, WM_KEYUP, VK_F4, 0);
+    PostMessage(hwnd, WM_KEYUP, VK_F5, 0);
+    PostMessage(hwnd, WM_KEYUP, VK_F6, 0);
+    PostMessage(hwnd, WM_KEYUP, VK_F7, 0);
+    Sleep(1);
+} 
+
+void Leavanny(HWND hwnd)
+{
+    SYSTEMTIME st;
+    bool iniciouTimer = false;
+    LARGE_INTEGER freq, inicio, agora;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&inicio);
+
+    while (runningLeavanny)
+    {
+        GetLocalTime(&st);
+        QueryPerformanceCounter(&agora);
+
+        PostMessage(hwnd, WM_KEYDOWN, VK_F1, 0);
+        PostMessage(hwnd, WM_KEYDOWN, VK_F4, 0);
+        PostMessage(hwnd, WM_KEYDOWN, VK_F5, 0);
+        PostMessage(hwnd, WM_KEYDOWN, VK_F6, 0);
+        PostMessage(hwnd, WM_KEYDOWN, VK_F7, 0);
+
+        if (!iniciouTimer && CheckBattle(hwnd))
+        {
+            iniciouTimer = true;
+
+            wchar_t buffer[100];
+            swprintf(buffer, 100, L"NASCIMENTO: %02d:%02d:%02d.%03d\n",
+                st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+            gCmdOutput = buffer;
+            std::wcout << buffer;
+        }
+
+        int alvoMs = MiliKSArea - 33;
+        int alvoSeg = SegKSArea;
+        if (alvoMs < 0)
+        {
+            alvoMs += 1000;
+            alvoSeg = (SegKSArea == 0) ? 59 : SegKSArea - 1;
+        }
+
+        bool segundoCorreto = (st.wSecond == alvoSeg);
+        bool msCorreto = (st.wMilliseconds >= alvoMs - 5 &&
+            st.wMilliseconds <= alvoMs + 5);
+
+        int  valorAlvo = alvoSeg;
+        int segundosRestantes = ((valorAlvo)-st.wSecond + 60) % 60;
+
+        if (segundosRestantes > 10)
+        {
+            PostMessage(hwnd, WM_KEYDOWN, VK_F2, 0);
+            PostMessage(hwnd, WM_KEYUP, VK_F2, 0);
+        }
+
+
+        if (segundoCorreto && msCorreto)
+        {
+            SendMessage(hwnd, WM_KEYDOWN, VK_F9, 0);
+            SendMessage(hwnd, WM_KEYUP, VK_F9, 0);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    PostMessage(hwnd, WM_KEYUP, VK_F1, 0);
+    PostMessage(hwnd, WM_KEYUP, VK_F4, 0);
+    PostMessage(hwnd, WM_KEYUP, VK_F5, 0);
+    PostMessage(hwnd, WM_KEYUP, VK_F6, 0);
+    PostMessage(hwnd, WM_KEYUP, VK_F7, 0);
 }

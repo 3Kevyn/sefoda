@@ -22,22 +22,9 @@ namespace WInput {
     void SendMouseTo(POINT pt);
     void LockMouse();
     void UnlockMouse();
+    void SimulateMouseClickAt(HWND hwnd, POINT pt);
+    void SimulateMouseClickAtR(HWND hwnd, POINT pt);
+    void MouseMoveToScreen(HWND hwnd, POINT pt);
+    void ClickAtRWCtrl(HWND hwnd, POINT pt);
 
-    inline void SimulateMouseClickAt(HWND hwnd, int x, int y) {
-        POINT pt = { x, y };
-        ClientToScreen(hwnd, &pt);
-        POINT originalPos;
-        GetCursorPos(&originalPos);
-        SendClick(pt);
-        SetCursorPos(originalPos.x, originalPos.y);
-    }
-
-    inline void SimulateMouseClickAtR(HWND hwnd, int x, int y) {
-        POINT pt = { x, y };
-        ClientToScreen(hwnd, &pt);
-        POINT originalPos;
-        GetCursorPos(&originalPos);
-        SendClickRight(pt);
-        SetCursorPos(originalPos.x, originalPos.y);
-    }
 }
